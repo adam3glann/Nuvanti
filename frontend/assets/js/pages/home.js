@@ -477,12 +477,12 @@ function serviceUnavailable() {
 
 function initInstagramGrid() {
   const el = document.getElementById("socialGrid");
-  const shots = [1, 2, 3, 4, 5, 6, 7, 8];
+  const shots = [1, 2, 3, 4, 5];
   el.innerHTML = shots
     .map(
       (n) => `
     <a class="social-item" href="https://www.instagram.com/_.nuvanti._/" target="_blank" rel="noopener" aria-label="View on Instagram">
-      <img src="assets/img/lifestyle/social-${n}.webp" alt="" loading="lazy" />
+      <img src="assets/img/lifestyle/${n}.jpeg" alt="" loading="lazy" />
       <span class="social-item__overlay">${icon("instagram")}</span>
     </a>
   `,
