@@ -1379,7 +1379,7 @@ router.get(
     const [{ rows }, { rows: counts }] = await Promise.all([query(
       `SELECT r.id::text, r.product_id::text AS "productId", p.slug AS "productSlug",
         p.name AS "productName", r.rating, r.comment, r.photos,
-        CASE WHEN r.guest_order_id IS NOT NULL THEN 'Anonymous' ELSE u.name END AS "reviewerName",
+        CASE WHEN r.user_id IS NULL THEN 'Anonymous' ELSE u.name END AS "reviewerName",
         r.admin_reply AS "adminReply", r.admin_reply_at AS "adminReplyAt",
         r.is_hidden AS "isHidden", r.created_at AS "createdAt",
         (SELECT count(*)::int FROM product_review_votes v WHERE v.review_id = r.id AND v.vote = 1) AS likes,

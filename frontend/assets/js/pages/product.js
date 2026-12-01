@@ -2039,10 +2039,10 @@ async function loadProductReviews() {
       if (!mineResponse.ok) throw new Error('Could not check the guest order link.');
       const mine = await mineResponse.json();
       if (!mine.isVerifiedBuyer) {
-        formRoot.innerHTML = '<p class="review-note">Anonymous reviews are available through the secure tracking link after a guest order is fulfilled.</p>';
+        renderReviewForm({}, { anonymous: true });
         return;
       }
-      renderReviewForm(mine, { anonymous: true });
+      renderReviewForm(mine, { anonymous: true, linkedGuestOrder: true });
       return;
     }
 
@@ -2054,20 +2054,16 @@ async function loadProductReviews() {
       return;
     }
     if (!user) {
-      formRoot.innerHTML = '<p class="review-note">Have an account? <a href="account.html">Sign in</a> to review after your order is fulfilled; your account name will appear with your review. Checked out as a guest? <a href="track.html">Track your guest order</a> to leave an anonymous review after delivery.</p>';
+      renderReviewForm({}, { anonymous: true });
       return;
     }
     if (user.role !== 'customer') {
-      formRoot.innerHTML = '<p class="review-note">Sign in with a customer account to write a review.</p>';
+      renderReviewForm({}, { anonymous: true });
       return;
     }
     const mineResponse = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/reviews/mine`, { credentials: 'include', cache: 'no-store' });
     if (!mineResponse.ok) throw new Error('Could not check review access.');
     const mine = await mineResponse.json();
-    if (!mine.isVerifiedBuyer) {
-      formRoot.innerHTML = '<p class="review-note">Reviews are available to customers with a fulfilled order for this product.</p>';
-      return;
-    }
     renderReviewForm(mine.review || mine);
   } catch (error) {
     summary.innerHTML = '<p class="text-muted">Reviews are temporarily unavailable.</p>';
@@ -2085,7 +2081,7 @@ function renderReviewCard(review) {
   const storeReply = review.storeReply
     ? `<section class="store-review-reply"><strong>Nuvanti Store replied</strong><p>${escapeHtml(review.storeReply).replace(/\n/g, '<br>')}</p>${review.storeReplyAt ? `<time>${escapeHtml(new Date(review.storeReplyAt).toLocaleDateString())}</time>` : ''}</section>`
     : '';
-  return `<article class="customer-review" data-review-id="${escapeHtml(review.id)}"><div class="customer-review__head"><strong>${escapeHtml(review.reviewerName)}</strong><time>${escapeHtml(date)}</time></div><div class="review-stars" role="img" aria-label="${review.rating} out of 5 stars">${renderStars(review.rating)}</div>${review.comment ? `<p>${escapeHtml(review.comment).replace(/\n/g, '<br>')}</p>` : ''}${photos.length ? `<div class="review-photos">${photos.map((url) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener"><img src="${escapeHtml(url)}" alt="Photo shared by ${escapeHtml(review.reviewerName)} with their review" loading="lazy" /></a>`).join('')}</div>` : ''}<div class="review-votes"><button type="button" data-review-vote="1" aria-pressed="${review.myVote === 1}">👍 Like <span data-vote-count="likes">${review.likes}</span></button><button type="button" data-review-vote="-1" aria-pressed="${review.myVote === -1}">👎 Dislike <span data-vote-count="dislikes">${review.dislikes}</span></button></div><small class="review-verified">Verified purchase</small>${storeReply}</article>`;
+  return `<article class="customer-review" data-review-id="${escapeHtml(review.id)}"><div class="customer-review__head"><strong>${escapeHtml(review.reviewerName)}</strong><time>${escapeHtml(date)}</time></div><div class="review-stars" role="img" aria-label="${review.rating} out of 5 stars">${renderStars(review.rating)}</div>${review.comment ? `<p>${escapeHtml(review.comment).replace(/\n/g, '<br>')}</p>` : ''}${photos.length ? `<div class="review-photos">${photos.map((url) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener"><img src="${escapeHtml(url)}" alt="Photo shared by ${escapeHtml(review.reviewerName)} with their review" loading="lazy" /></a>`).join('')}</div>` : ''}<div class="review-votes"><button type="button" data-review-vote="1" aria-pressed="${review.myVote === 1}">👍 Like <span data-vote-count="likes">${review.likes}</span></button><button type="button" data-review-vote="-1" aria-pressed="${review.myVote === -1}">👎 Dislike <span data-vote-count="dislikes">${review.dislikes}</span></button></div>${storeReply}</article>`;
 }
 
 function bindReviewVotes(root) {
@@ -2118,11 +2114,11 @@ function bindReviewVotes(root) {
   });
 }
 
-function renderReviewForm(existing = {}, { anonymous = false } = {}) {
+function renderReviewForm(existing = {}, { anonymous = false, linkedGuestOrder = false } = {}) {
   const root = document.getElementById('reviewFormRoot');
   let rating = Number(existing.rating) || 5;
   let photos = Array.isArray(existing.photos) ? [...existing.photos] : [];
-  root.innerHTML = `<form id="customerReviewForm" class="customer-review-form"><h3>${existing.id ? 'Edit your review' : anonymous ? 'Write an anonymous review' : 'Write a review'}</h3><p class="review-note">${anonymous ? 'Your name will not be shown. Your review and selected photos will appear as Anonymous and stay linked to this guest order.' : 'Your name, rating, comment, and selected photos will be visible to other shoppers.'}</p><label>Rating</label><div class="review-star-picker" role="radiogroup" aria-label="Choose a rating">${[1,2,3,4,5].map((n) => `<button type="button" data-rating="${n}" role="radio" aria-checked="${n === rating}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`).join('')}</div><label for="reviewComment">Your comment (optional)</label><textarea id="reviewComment" maxlength="3000" rows="4" placeholder="Share what you think about this product…">${escapeHtml(existing.comment || '')}</textarea><label for="reviewPhotos">Photos (optional, up to 4)</label><input type="file" id="reviewPhotos" accept="image/jpeg,image/png,image/webp" multiple /><div id="reviewPhotoPreviews" class="review-photo-previews"></div><p class="review-form-message" role="status"></p><button type="submit" class="btn btn-primary">${existing.id ? 'Update review' : 'Post review'}</button></form>`;
+  root.innerHTML = `<form id="customerReviewForm" class="customer-review-form"><h3>${existing.id ? 'Edit your review' : 'Write a review'}</h3><p class="review-note">${anonymous ? 'Your review will appear as Anonymous.' : 'Your account name will appear with your review.'}</p><label>Rating</label><div class="review-star-picker" role="radiogroup" aria-label="Choose a rating">${[1,2,3,4,5].map((n) => `<button type="button" data-rating="${n}" role="radio" aria-checked="${n === rating}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`).join('')}</div><label for="reviewComment">Your comment (optional)</label><textarea id="reviewComment" maxlength="3000" rows="4" placeholder="Share what you think about this product…">${escapeHtml(existing.comment || '')}</textarea><label for="reviewPhotos">Photos (optional, up to 4)</label><input type="file" id="reviewPhotos" accept="image/jpeg,image/png,image/webp" multiple /><div id="reviewPhotoPreviews" class="review-photo-previews"></div><p class="review-form-message" role="status"></p><button type="submit" class="btn btn-primary">${existing.id ? 'Update review' : 'Post review'}</button></form>`;
   const form = root.querySelector('#customerReviewForm');
   const message = form.querySelector('.review-form-message');
   const preview = form.querySelector('#reviewPhotoPreviews');
@@ -2137,7 +2133,7 @@ function renderReviewForm(existing = {}, { anonymous = false } = {}) {
     for (const file of files) {
       const payload = new FormData(); payload.append('image', file);
       try {
-        const headers = anonymous ? { 'X-Review-Order': guestReviewOrderId, 'X-Review-Token': guestReviewToken } : undefined;
+        const headers = anonymous && linkedGuestOrder ? { 'X-Review-Order': guestReviewOrderId, 'X-Review-Token': guestReviewToken } : undefined;
         const photoEndpoint = anonymous ? 'reviews/guest/photos' : 'reviews/photos';
         const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/${photoEndpoint}`, { method: 'POST', credentials: 'include', headers, body: payload });
         const result = await response.json().catch(() => ({}));
@@ -2152,7 +2148,7 @@ function renderReviewForm(existing = {}, { anonymous = false } = {}) {
     try {
       const endpoint = anonymous ? 'reviews/guest' : 'reviews';
       const body = { rating, comment: form.querySelector('#reviewComment').value, photos };
-      if (anonymous) Object.assign(body, { orderId: guestReviewOrderId, token: guestReviewToken });
+      if (anonymous && linkedGuestOrder) Object.assign(body, { orderId: guestReviewOrderId, token: guestReviewToken });
       const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/${endpoint}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Could not save your review.');

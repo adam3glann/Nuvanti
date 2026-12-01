@@ -4,7 +4,7 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { query } from "../lib/db.js";
 import { toPublicProduct } from "../lib/catalog.js";
-import { requireAuth, requireRole, requireVerifiedEmail } from "../lib/auth.js";
+import { requireAuth, requireRole } from "../lib/auth.js";
 import { uploadReviewPhoto } from "../lib/reviewImages.js";
 const router = Router();
 const reviewPhotoLimiter = rateLimit({
@@ -155,7 +155,7 @@ router.get("/:slug/reviews", async (req, res) => {
   const [{ rows }, { rows: stats }] = await Promise.all([
     query(`SELECT r.id::text, r.rating, r.comment, r.photos, r.created_at AS "createdAt",
         r.admin_reply AS "storeReply", r.admin_reply_at AS "storeReplyAt",
-        CASE WHEN r.guest_order_id IS NOT NULL THEN 'Anonymous' ELSE u.name END AS "reviewerName",
+        CASE WHEN r.user_id IS NULL THEN 'Anonymous' ELSE u.name END AS "reviewerName",
         (SELECT count(*)::int FROM product_review_votes v WHERE v.review_id = r.id AND v.vote = 1) AS likes,
         (SELECT count(*)::int FROM product_review_votes v WHERE v.review_id = r.id AND v.vote = -1) AS dislikes,
         mine.vote AS "myVote"
@@ -237,16 +237,7 @@ router.get("/:slug/reviews/guest/mine", async (req, res) => {
   res.set("Cache-Control", "no-store").json({ isVerifiedBuyer: true, ...(rows[0] || {}) });
 });
 
-router.post("/:slug/reviews/guest/photos", reviewPhotoLimiter, async (req, res, next) => {
-  const order = await verifiedGuestOrder(
-    req.params.slug,
-    req.get("X-Review-Order"),
-    req.get("X-Review-Token"),
-  );
-  if (!order) return res.status(403).json({ error: "Use the secure tracking link for a fulfilled guest order of this product." });
-  req.reviewGuestOrder = order;
-  return next();
-}, uploadReviewPhoto, (req, res) => res.status(201).json(req.reviewPhoto));
+router.post("/:slug/reviews/guest/photos", reviewPhotoLimiter, uploadReviewPhoto, (req, res) => res.status(201).json(req.reviewPhoto));
 
 router.post("/:slug/reviews/guest", reviewSubmissionLimiter, async (req, res) => {
   const rating = Number(req.body?.rating);
@@ -259,17 +250,33 @@ router.post("/:slug/reviews/guest", reviewSubmissionLimiter, async (req, res) =>
   const reviewPhotoUrl = /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/(?:v\d+\/)?nuvanti\/reviews\/[a-z0-9_-][^?#]*$/i;
   if (photos.length > 4 || photos.some((url) => typeof url !== "string" || url.length > 2048 || !reviewPhotoUrl.test(url)))
     return res.status(400).json({ error: "Add up to 4 uploaded review photos." });
-  const order = await verifiedGuestOrder(req.params.slug, req.body?.orderId, req.body?.token);
-  if (!order) return res.status(403).json({ error: "Use the secure tracking link for a fulfilled guest order of this product." });
-  const { rows } = await query(
-    `INSERT INTO product_reviews (product_id, user_id, guest_order_id, rating, comment, photos)
-      VALUES ($1, NULL, $2, $3, $4, $5::jsonb)
-      ON CONFLICT (product_id, guest_order_id) WHERE guest_order_id IS NOT NULL
-      DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment,
-        photos = EXCLUDED.photos, updated_at = NOW()
-      RETURNING id::text, rating, comment, photos, created_at AS "createdAt"`,
-    [order.productId, order.id, rating, comment, JSON.stringify(photos)],
+  let order = null;
+  if (req.body?.orderId || req.body?.token) {
+    order = await verifiedGuestOrder(req.params.slug, req.body?.orderId, req.body?.token);
+    if (!order) return res.status(403).json({ error: "This guest order link is invalid or expired." });
+  }
+  const { rows: products } = await query(
+    "SELECT id FROM products WHERE slug = $1 AND is_active = true",
+    [req.params.slug],
   );
+  if (!products[0]) return res.status(404).json({ error: "Product not found." });
+  const values = [order?.productId || products[0].id, order?.id || null, rating, comment, JSON.stringify(photos)];
+  const { rows } = order
+    ? await query(
+        `INSERT INTO product_reviews (product_id, user_id, guest_order_id, rating, comment, photos)
+          VALUES ($1, NULL, $2, $3, $4, $5::jsonb)
+          ON CONFLICT (product_id, guest_order_id) WHERE guest_order_id IS NOT NULL
+          DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment,
+            photos = EXCLUDED.photos, updated_at = NOW()
+          RETURNING id::text, rating, comment, photos, created_at AS "createdAt"`,
+        values,
+      )
+    : await query(
+        `INSERT INTO product_reviews (product_id, user_id, guest_order_id, rating, comment, photos)
+          VALUES ($1, NULL, NULL, $2, $3, $4::jsonb)
+          RETURNING id::text, rating, comment, photos, created_at AS "createdAt"`,
+        [products[0].id, rating, comment, JSON.stringify(photos)],
+      );
   res.status(201).json({ ...rows[0], reviewerName: "Anonymous" });
 });
 
@@ -289,17 +296,13 @@ router.get("/:slug/reviews/mine", requireAuth, requireRole("customer"), async (r
   res.set("Cache-Control", "no-store").json(rows[0] || { isVerifiedBuyer: false });
 });
 
-router.post("/:slug/reviews/photos", requireAuth, requireRole("customer"), requireVerifiedEmail, reviewPhotoLimiter, async (req, res, next) => {
-  const { rows } = await query(
-    `SELECT p.id FROM products p WHERE p.slug = $1 AND p.is_active = true
-      AND EXISTS (SELECT 1 FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.user_id = $2 AND o.status = 'fulfilled' AND o.payment_status <> 'refunded' AND i.product_id = p.id)`,
-    [req.params.slug, req.user.sub],
-  );
-  if (!rows[0]) return res.status(403).json({ error: "Only customers with a fulfilled order for this product can post a review photo." });
+router.post("/:slug/reviews/photos", requireAuth, requireRole("customer"), reviewPhotoLimiter, async (req, res, next) => {
+  const { rows } = await query("SELECT id FROM products WHERE slug = $1 AND is_active = true", [req.params.slug]);
+  if (!rows[0]) return res.status(404).json({ error: "Product not found." });
   return next();
 }, uploadReviewPhoto, (req, res) => res.status(201).json(req.reviewPhoto));
 
-router.post("/:slug/reviews", requireAuth, requireRole("customer"), requireVerifiedEmail, reviewSubmissionLimiter, async (req, res) => {
+router.post("/:slug/reviews", requireAuth, requireRole("customer"), reviewSubmissionLimiter, async (req, res) => {
   const rating = Number(req.body?.rating);
   const comment = typeof req.body?.comment === "string" ? req.body.comment.trim() : "";
   const photos = Array.isArray(req.body?.photos) ? req.body.photos : [];
@@ -310,12 +313,8 @@ router.post("/:slug/reviews", requireAuth, requireRole("customer"), requireVerif
   const reviewPhotoUrl = /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/(?:v\d+\/)?nuvanti\/reviews\/[a-z0-9_-][^?#]*$/i;
   if (photos.length > 4 || photos.some((url) => typeof url !== "string" || url.length > 2048 || !reviewPhotoUrl.test(url)))
     return res.status(400).json({ error: "Add up to 4 uploaded review photos." });
-  const { rows } = await query(
-    `SELECT p.id FROM products p WHERE p.slug = $1 AND p.is_active = true
-      AND EXISTS (SELECT 1 FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.user_id = $2 AND o.status = 'fulfilled' AND o.payment_status <> 'refunded' AND i.product_id = p.id)`,
-    [req.params.slug, req.user.sub],
-  );
-  if (!rows[0]) return res.status(403).json({ error: "Only customers with a fulfilled order for this product can review it." });
+  const { rows } = await query("SELECT id FROM products WHERE slug = $1 AND is_active = true", [req.params.slug]);
+  if (!rows[0]) return res.status(404).json({ error: "Product not found." });
   const saved = await query(
     `INSERT INTO product_reviews (product_id, user_id, rating, comment, photos)
       VALUES ($1, $2, $3, $4, $5::jsonb)

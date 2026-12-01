@@ -5,12 +5,13 @@ import { showAdminToast } from '../components/toast.js';
 import { deleteReview, fetchAdminReviews, saveReviewReply, setReviewHidden } from '../services/reviewService.js';
 
 const session = initAdminShell({ page: 'reviews', title: 'Product Reviews' });
-if (session) init();
 
 let reviews = [];
 let totalReviews = 0;
 let currentPage = 1;
 const pageSize = 50;
+
+if (session) init();
 
 async function init() {
   document.getElementById('reviewFilter').addEventListener('change', () => { currentPage = 1; load(); });
