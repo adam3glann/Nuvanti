@@ -43,7 +43,7 @@ function blankProduct() {
     inventory: {}, badges: [], status: 'draft', featured: false, bestseller: false, newArrival: false,
     inventoryByVariant: {}, sizeGuide: '', sizeGuideImage: '', sizeGuideMeasurements: [],
     seoTitle: '', seoDescription: '',
-    infoSections: [],
+    infoSections: defaultInfoSections({}),
   };
 }
 
@@ -141,7 +141,7 @@ function renderForm(product, cats, cols, products) {
         <div class="card" style="margin-bottom:1.25rem">
           <div class="card-head"><h2>Product page sections</h2></div>
           <div class="card-pad">
-            <p class="hint">Add any headings and text you want. These appear as expandable sections on this product page. Leave all entries empty to use the store defaults.</p>
+            <p class="hint">The current store sections are prefilled below. Edit them for this product, remove sections you do not need, or add your own.</p>
             <div id="infoSections"></div>
             <button type="button" class="btn btn-outline btn-sm" id="addInfoSection">Add section</button>
           </div>
@@ -201,7 +201,7 @@ function renderForm(product, cats, cols, products) {
   renderImages(product.images || []);
   renderVariants(product, isNew);
   renderGuideRows(product.sizes || [], product.sizeGuideMeasurements || {});
-  renderInfoSections(product.infoSections || []);
+  renderInfoSections(Array.isArray(product.infoSections) ? product.infoSections : defaultInfoSections(product));
   document.getElementById('addInfoSection').addEventListener('click', () => addInfoSection());
   document.getElementById('uploadSizeGuideImage').addEventListener('click', () => {
     const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/jpeg,image/png,image/webp,image/gif';
@@ -521,6 +521,13 @@ function renderInfoSections(sections) {
   const root = document.getElementById('infoSections');
   root.innerHTML = '';
   (Array.isArray(sections) ? sections : []).forEach((section) => addInfoSection(section));
+}
+function defaultInfoSections(product = {}) {
+  return [
+    { title: 'Shipping', body: 'We ship inside Egypt only. Orders are processed within 1–3 business days, with delivery to Cairo & Giza in 2–6 business days. Shipping fees are calculated based on your location and shown at checkout.' },
+    { title: 'Returns', body: 'We offer exchange only, within 14 days of delivery, for unused items in original condition with the invoice. Refunds are not available except in the case of a reported manufacturing defect. See our full Exchange & Refund Policy.' },
+    { title: 'Product Details', body: `${product.material || 'Cotton blend'}. Designed in-house. Model is 183cm and wears size M.` },
+  ];
 }
 function addInfoSection(section = {}) {
   const item = document.createElement('div');

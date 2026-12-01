@@ -11,6 +11,7 @@ const BACKUP_ARRAYS = [
   "discounts",
   "orders",
   "orderItems",
+  "productReviews",
   "addresses",
   "contactMessages",
   "newsletterSubscribers",
@@ -28,6 +29,7 @@ const RESTORE_LIMITS = {
   discounts: 10000,
   orders: 50000,
   orderItems: 250000,
+  productReviews: 250000,
   addresses: 50000,
   contactMessages: 50000,
   newsletterSubscribers: 100000,
@@ -47,6 +49,8 @@ export function validateStoreBackup(backup) {
   ) {
     throw new Error("This is not a supported Nuvanti store backup file.");
   }
+  // Backups created before product reviews were introduced remain restorable.
+  if (!Object.hasOwn(backup, "productReviews")) backup.productReviews = [];
   for (const key of BACKUP_ARRAYS) {
     if (!Array.isArray(backup[key]))
       throw new Error(`The backup is missing its ${key} data.`);
@@ -120,6 +124,12 @@ export async function restoreStoreBackup(client, backup) {
   const { rows: existingCustomers } = await client.query(
     "SELECT email, password_hash AS \"passwordHash\" FROM users WHERE role = 'customer'",
   );
+  const { rows: existingStaff } = await client.query(
+    "SELECT id, email FROM users WHERE role <> 'customer'",
+  );
+  const existingStaffIdsByEmail = new Map(
+    existingStaff.map((row) => [row.email.toLowerCase(), String(row.id)]),
+  );
   const hashesByEmail = new Map(
     existingCustomers.map((row) => [row.email.toLowerCase(), row.passwordHash]),
   );
@@ -135,7 +145,7 @@ export async function restoreStoreBackup(client, backup) {
   // The file is a complete snapshot of exported store data. Existing staff
   // accounts and their authentication/MFA state are deliberately preserved.
   await client.query(`LOCK TABLE users, products, categories, collections, homepage_slides,
-    store_settings, discounts, orders, order_items, addresses, contact_messages,
+    store_settings, discounts, orders, order_items, product_reviews, addresses, contact_messages,
     newsletter_subscribers, inventory_adjustments, storefront_metrics
     IN SHARE ROW EXCLUSIVE MODE`);
   await client.query(`
@@ -503,6 +513,25 @@ export async function restoreStoreBackup(client, backup) {
 
   await insertRows(
     client,
+    "product_reviews",
+    ["id", "product_id", "user_id", "rating", "comment", "photos", "created_at", "updated_at"],
+    backup.productReviews,
+    (row) => [
+      row.id,
+      row.productId,
+      restoredCustomerIds.get(String(row.userId)) ||
+        existingStaffIdsByEmail.get(String(row.reviewerEmail || "").toLowerCase()) ||
+        null,
+      row.rating,
+      row.comment,
+      json(row.photos, []),
+      row.createdAt,
+      row.updatedAt || row.createdAt,
+    ],
+  );
+
+  await insertRows(
+    client,
     "addresses",
     [
       "id",
@@ -630,6 +659,7 @@ export async function restoreStoreBackup(client, backup) {
     "discounts",
     "orders",
     "order_items",
+    "product_reviews",
     "addresses",
     "contact_messages",
     "newsletter_subscribers",
@@ -644,6 +674,7 @@ export async function restoreStoreBackup(client, backup) {
     products: backup.products.length,
     orders: backup.orders.length,
     orderItems: backup.orderItems.length,
+    productReviews: backup.productReviews.length,
     messages: backup.contactMessages.length,
     subscribers: backup.newsletterSubscribers.length,
   };

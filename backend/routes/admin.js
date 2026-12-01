@@ -83,6 +83,7 @@ const productFields = z.object({
     .max(160),
   name: z.string().min(2).max(160),
   description: z.string().max(5000).optional(),
+  material: z.string().max(200).optional(),
   price: z.coerce.number().min(0).max(21474836.47).optional(),
   priceCents: z.coerce.number().int().min(0).max(2147483647).optional(),
   cost: z.number().min(0).max(21474836.47).nullable().optional(),
@@ -621,6 +622,7 @@ router.get(
         discounts,
         orders,
         orderItems,
+        productReviews,
         addresses,
         contactMessages,
         newsletterSubscribers,
@@ -653,6 +655,9 @@ router.get(
         ),
         read(
           `SELECT id::text, order_id::text AS "orderId", product_id::text AS "productId", product_name AS "productName", unit_price_cents AS "unitPriceCents", unit_cost_cents AS "unitCostCents", quantity, color, size, image_url AS "imageUrl" FROM order_items ORDER BY id`,
+        ),
+        read(
+          `SELECT r.id::text, r.product_id::text AS "productId", r.user_id::text AS "userId", u.email AS "reviewerEmail", r.rating, r.comment, r.photos, r.created_at AS "createdAt", r.updated_at AS "updatedAt" FROM product_reviews r JOIN users u ON u.id = r.user_id ORDER BY r.id`,
         ),
         read(
           `SELECT id::text, user_id::text AS "userId", label, name, phone, address1, city, country, postal_code AS "postalCode", is_default AS "isDefault", created_at AS "createdAt" FROM addresses ORDER BY id`,
@@ -688,6 +693,7 @@ router.get(
         discounts,
         orders,
         orderItems,
+        productReviews,
         addresses,
         contactMessages,
         newsletterSubscribers,

@@ -29,6 +29,7 @@ export function toPublicProduct(row) {
     slug: row.slug,
     name: row.name,
     description: row.description,
+    material: meta.material || "",
     price: Number(row.price_cents) / 100,
     priceCents: Number(row.price_cents),
     category: row.category,
@@ -58,7 +59,7 @@ export function toPublicProduct(row) {
       columns: [],
       rows: [],
     },
-    infoSections: Array.isArray(meta.infoSections) ? meta.infoSections : [],
+    infoSections: Array.isArray(meta.infoSections) ? meta.infoSections : null,
     badges: meta.badges || [],
     featured: Boolean(meta.featured),
     bestseller: Boolean(meta.bestseller),
@@ -156,6 +157,7 @@ export function productPayload(input) {
         columns: [],
         rows: [],
       },
+      material: typeof input.material === "string" ? input.material.slice(0, 200) : "",
       infoSections: Array.isArray(input.infoSections)
         ? input.infoSections
             .filter((item) => item && typeof item.title === "string" && typeof item.body === "string")

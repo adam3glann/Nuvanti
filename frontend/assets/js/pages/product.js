@@ -25,6 +25,8 @@ import { addToCart, addBundleToCart, variantStockRemaining } from "../services/c
 import { toggleWishlist, isWishlisted } from "../services/wishlistService.js";
 import { startLiveRefresh } from "../services/liveRefresh.js";
 import { DEFAULT_STORE_SETTINGS, loadStoreSettings } from "../services/storeSettingsService.js?v=size-advisor-admin-1";
+import { getCurrentUser } from "../services/authService.js?v=account-cart-sync-1";
+import { API_ORIGIN } from "../config.js";
 
 /* =========================================================
    PAGE SETUP
@@ -99,6 +101,7 @@ async function init() {
   renderInfo();
 
   renderAccordion();
+  loadProductReviews();
 
   saveRecentlyViewed();
 
@@ -1923,12 +1926,13 @@ function renderAccordion() {
     {
       title: "Product Details",
 
-      body: `${escapeHtml(product.material || "Cotton blend")}. Designed in-house. Model is 183cm and wears size M.`,
+      body: `${product.material || "Cotton blend"}. Designed in-house. Model is 183cm and wears size M.`,
     },
   ];
-  const items = Array.isArray(product.infoSections) && product.infoSections.length
+  const items = Array.isArray(product.infoSections)
     ? product.infoSections.filter((item) => item?.title && item?.body)
     : defaults;
+  accordion.hidden = items.length === 0;
 
   accordion.innerHTML = items
     .map(
@@ -1961,7 +1965,9 @@ function renderAccordion() {
         >
 
           <div class="accordion-panel__inner">
-            ${escapeHtml(item.body).replace(/\n/g, "<br>")}
+            ${escapeHtml(item.body)
+              .replace(/Exchange &amp; Refund Policy/g, '<a href="refund-policy.html">Exchange &amp; Refund Policy</a>')
+              .replace(/\n/g, "<br>")}
           </div>
 
         </div>
@@ -2004,6 +2010,95 @@ function reattachAccordionOpen() {
 
       panel.style.maxHeight = isOpen ? "0px" : `${panel.scrollHeight}px`;
     });
+  });
+}
+
+async function loadProductReviews() {
+  const summary = document.getElementById('reviewsSummary');
+  const list = document.getElementById('reviewsList');
+  const formRoot = document.getElementById('reviewFormRoot');
+  if (!summary || !list || !formRoot) return;
+  try {
+    const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/reviews`, { cache: 'no-store' });
+    if (!response.ok) throw new Error('Could not load reviews.');
+    const data = await response.json();
+    summary.innerHTML = `<div class="reviews-rating-summary"><strong>${data.average.toFixed(1)}</strong> <span class="review-stars" role="img" aria-label="${data.average.toFixed(1)} out of 5 stars">${renderStars(Math.round(data.average))}</span> <span>${data.count} ${data.count === 1 ? 'review' : 'reviews'}</span></div>`;
+    list.innerHTML = data.reviews.length ? data.reviews.map(renderReviewCard).join('') : '<p class="text-muted">No reviews yet. Be the first to share your experience.</p>';
+
+    let user;
+    try {
+      user = await getCurrentUser();
+    } catch {
+      formRoot.innerHTML = '<p class="review-note">Sign-in status is temporarily unavailable. Reviews are still shown above; refresh to check whether you can write one.</p>';
+      return;
+    }
+    if (!user) {
+      formRoot.innerHTML = '<p class="review-note">Bought this product? <a href="account.html">Sign in</a> to leave a review after your order is fulfilled.</p>';
+      return;
+    }
+    if (user.role !== 'customer') {
+      formRoot.innerHTML = '<p class="review-note">Sign in with a customer account to write a review.</p>';
+      return;
+    }
+    const mineResponse = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/reviews/mine`, { credentials: 'include', cache: 'no-store' });
+    if (!mineResponse.ok) throw new Error('Could not check review access.');
+    const mine = await mineResponse.json();
+    if (!mine.isVerifiedBuyer) {
+      formRoot.innerHTML = '<p class="review-note">Reviews are available to customers with a fulfilled order for this product.</p>';
+      return;
+    }
+    renderReviewForm(mine.review || mine);
+  } catch (error) {
+    summary.innerHTML = '<p class="text-muted">Reviews are temporarily unavailable.</p>';
+    formRoot.innerHTML = '';
+  }
+}
+
+function renderStars(rating) {
+  return Array.from({ length: 5 }, (_, index) => `<span class="${index < rating ? 'is-filled' : ''}">★</span>`).join('');
+}
+
+function renderReviewCard(review) {
+  const date = new Date(review.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  const photos = Array.isArray(review.photos) ? review.photos : [];
+  return `<article class="customer-review"><div class="customer-review__head"><strong>${escapeHtml(review.reviewerName)}</strong><time>${escapeHtml(date)}</time></div><div class="review-stars" role="img" aria-label="${review.rating} out of 5 stars">${renderStars(review.rating)}</div><p>${escapeHtml(review.comment).replace(/\n/g, '<br>')}</p>${photos.length ? `<div class="review-photos">${photos.map((url) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener"><img src="${escapeHtml(url)}" alt="Photo shared by ${escapeHtml(review.reviewerName)} with their review" loading="lazy" /></a>`).join('')}</div>` : ''}<small class="review-verified">Verified purchase</small></article>`;
+}
+
+function renderReviewForm(existing = {}) {
+  const root = document.getElementById('reviewFormRoot');
+  let rating = Number(existing.rating) || 5;
+  let photos = Array.isArray(existing.photos) ? [...existing.photos] : [];
+  root.innerHTML = `<form id="customerReviewForm" class="customer-review-form"><h3>${existing.id ? 'Edit your review' : 'Write a review'}</h3><p class="review-note">Your name, rating, comment, and selected photos will be visible to other shoppers.</p><label>Rating</label><div class="review-star-picker" role="radiogroup" aria-label="Choose a rating">${[1,2,3,4,5].map((n) => `<button type="button" data-rating="${n}" role="radio" aria-checked="${n === rating}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`).join('')}</div><label for="reviewComment">Your comment</label><textarea id="reviewComment" maxlength="3000" rows="4" required placeholder="Share what you think about this product…">${escapeHtml(existing.comment || '')}</textarea><label for="reviewPhotos">Photos (optional, up to 4)</label><input type="file" id="reviewPhotos" accept="image/jpeg,image/png,image/webp" multiple /><div id="reviewPhotoPreviews" class="review-photo-previews"></div><p class="review-form-message" role="status"></p><button type="submit" class="btn btn-primary">${existing.id ? 'Update review' : 'Post review'}</button></form>`;
+  const form = root.querySelector('#customerReviewForm');
+  const message = form.querySelector('.review-form-message');
+  const preview = form.querySelector('#reviewPhotoPreviews');
+  const drawPhotos = () => { preview.innerHTML = photos.map((url, index) => `<span><img src="${escapeHtml(url)}" alt="Review photo ${index + 1}" /><button type="button" data-remove-photo="${index}" aria-label="Remove photo">×</button></span>`).join(''); preview.querySelectorAll('[data-remove-photo]').forEach((button) => button.addEventListener('click', () => { photos.splice(Number(button.dataset.removePhoto), 1); drawPhotos(); })); };
+  drawPhotos();
+  form.querySelectorAll('[data-rating]').forEach((button) => button.addEventListener('click', () => { rating = Number(button.dataset.rating); form.querySelectorAll('[data-rating]').forEach((star) => { star.setAttribute('aria-checked', String(Number(star.dataset.rating) === rating)); star.classList.toggle('is-filled', Number(star.dataset.rating) <= rating); }); }));
+  form.querySelectorAll('[data-rating]').forEach((button) => button.classList.toggle('is-filled', Number(button.dataset.rating) <= rating));
+  form.querySelector('#reviewPhotos').addEventListener('change', async (event) => {
+    const files = [...event.target.files || []];
+    event.target.value = '';
+    if (photos.length + files.length > 4) { message.textContent = 'You can add up to 4 photos.'; return; }
+    for (const file of files) {
+      const payload = new FormData(); payload.append('image', file);
+      try {
+        const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/reviews/photos`, { method: 'POST', credentials: 'include', body: payload });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Photo upload failed.');
+        photos.push(result.url); drawPhotos();
+      } catch (error) { message.textContent = error.message; }
+    }
+  });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = form.querySelector('[type="submit"]'); button.disabled = true; message.textContent = 'Saving your review…';
+    try {
+      const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/reviews`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rating, comment: form.querySelector('#reviewComment').value, photos }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Could not save your review.');
+      await loadProductReviews();
+    } catch (error) { message.textContent = error.message; button.disabled = false; }
   });
 }
 

@@ -53,3 +53,5 @@ export const uploadProductImage = (buffer) =>
   uploadImage(buffer, "nuvanti/products");
 export const uploadCategoryImage = (buffer) =>
   uploadImage(buffer, "nuvanti/categories");
+export const uploadReviewImage = (buffer) =>
+  uploadImage(buffer, "nuvanti/reviews");
