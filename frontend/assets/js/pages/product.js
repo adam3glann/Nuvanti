@@ -1023,32 +1023,6 @@ function renderInfo() {
     </div>
 
 
-    <!-- PRODUCT META -->
-
-    <div
-      style="
-        font-size:var(--fs-small);
-        color:var(--color-muted);
-        display:flex;
-        flex-direction:column;
-        gap:.5rem
-      "
-    >
-
-      <span>
-        Ships inside Egypt only — Cairo &amp; Giza in 2–6 business days.
-      </span>
-
-      <span>
-        Exchange within 14 days of delivery. Refunds are not available.
-      </span>
-
-      <span>
-        Material: ${escapeHtml(product.material || "Cotton blend")}
-      </span>
-
-    </div>
-
   `;
 
   bindInfoEvents();
