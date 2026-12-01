@@ -2054,7 +2054,7 @@ async function loadProductReviews() {
       return;
     }
     if (!user) {
-      formRoot.innerHTML = '<p class="review-note">Bought this product? <a href="account.html">Sign in</a> to leave a review after your order is fulfilled.</p>';
+      formRoot.innerHTML = '<p class="review-note">Have an account? <a href="account.html">Sign in</a> to review after your order is fulfilled; your account name will appear with your review. Checked out as a guest? <a href="track.html">Track your guest order</a> to leave an anonymous review after delivery.</p>';
       return;
     }
     if (user.role !== 'customer') {
