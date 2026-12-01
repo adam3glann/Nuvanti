@@ -6,7 +6,7 @@ import {
   bindProductCardEvents,
   formatPrice,
   escapeHtml,
-} from "../components/productCard.js?v=set-effects-v4";
+} from "../components/productCard.js?v=review-stars-1";
 
 import { refreshCartDrawer, openCartDrawer } from "../components/cartDrawer.js?v=account-cart-sync-1";
 
@@ -41,6 +41,11 @@ const RECENT_KEY = "nuvanti_recently_viewed_v1";
 const params = new URLSearchParams(location.search);
 
 const slug = params.get("slug");
+const guestReviewOrderId = params.get("reviewOrder");
+const guestReviewToken = params.get("reviewToken");
+if (guestReviewOrderId && guestReviewToken) {
+  history.replaceState(history.state, "", `${location.pathname}?slug=${encodeURIComponent(slug || "")}`);
+}
 
 let product = null;
 let sizeAdvisorFields = DEFAULT_STORE_SETTINGS.sizeAdvisorFields;
@@ -2019,11 +2024,27 @@ async function loadProductReviews() {
   const formRoot = document.getElementById('reviewFormRoot');
   if (!summary || !list || !formRoot) return;
   try {
-    const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/reviews`, { cache: 'no-store' });
+    const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/reviews`, { credentials: 'include', cache: 'no-store' });
     if (!response.ok) throw new Error('Could not load reviews.');
     const data = await response.json();
     summary.innerHTML = `<div class="reviews-rating-summary"><strong>${data.average.toFixed(1)}</strong> <span class="review-stars" role="img" aria-label="${data.average.toFixed(1)} out of 5 stars">${renderStars(Math.round(data.average))}</span> <span>${data.count} ${data.count === 1 ? 'review' : 'reviews'}</span></div>`;
     list.innerHTML = data.reviews.length ? data.reviews.map(renderReviewCard).join('') : '<p class="text-muted">No reviews yet. Be the first to share your experience.</p>';
+    bindReviewVotes(list);
+
+    if (guestReviewOrderId && guestReviewToken) {
+      const mineResponse = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/reviews/guest/mine`, {
+        headers: { 'X-Review-Order': guestReviewOrderId, 'X-Review-Token': guestReviewToken },
+        cache: 'no-store',
+      });
+      if (!mineResponse.ok) throw new Error('Could not check the guest order link.');
+      const mine = await mineResponse.json();
+      if (!mine.isVerifiedBuyer) {
+        formRoot.innerHTML = '<p class="review-note">Anonymous reviews are available through the secure tracking link after a guest order is fulfilled.</p>';
+        return;
+      }
+      renderReviewForm(mine, { anonymous: true });
+      return;
+    }
 
     let user;
     try {
@@ -2061,14 +2082,47 @@ function renderStars(rating) {
 function renderReviewCard(review) {
   const date = new Date(review.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
   const photos = Array.isArray(review.photos) ? review.photos : [];
-  return `<article class="customer-review"><div class="customer-review__head"><strong>${escapeHtml(review.reviewerName)}</strong><time>${escapeHtml(date)}</time></div><div class="review-stars" role="img" aria-label="${review.rating} out of 5 stars">${renderStars(review.rating)}</div><p>${escapeHtml(review.comment).replace(/\n/g, '<br>')}</p>${photos.length ? `<div class="review-photos">${photos.map((url) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener"><img src="${escapeHtml(url)}" alt="Photo shared by ${escapeHtml(review.reviewerName)} with their review" loading="lazy" /></a>`).join('')}</div>` : ''}<small class="review-verified">Verified purchase</small></article>`;
+  const storeReply = review.storeReply
+    ? `<section class="store-review-reply"><strong>Nuvanti Store replied</strong><p>${escapeHtml(review.storeReply).replace(/\n/g, '<br>')}</p>${review.storeReplyAt ? `<time>${escapeHtml(new Date(review.storeReplyAt).toLocaleDateString())}</time>` : ''}</section>`
+    : '';
+  return `<article class="customer-review" data-review-id="${escapeHtml(review.id)}"><div class="customer-review__head"><strong>${escapeHtml(review.reviewerName)}</strong><time>${escapeHtml(date)}</time></div><div class="review-stars" role="img" aria-label="${review.rating} out of 5 stars">${renderStars(review.rating)}</div>${review.comment ? `<p>${escapeHtml(review.comment).replace(/\n/g, '<br>')}</p>` : ''}${photos.length ? `<div class="review-photos">${photos.map((url) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener"><img src="${escapeHtml(url)}" alt="Photo shared by ${escapeHtml(review.reviewerName)} with their review" loading="lazy" /></a>`).join('')}</div>` : ''}<div class="review-votes"><button type="button" data-review-vote="1" aria-pressed="${review.myVote === 1}">👍 Like <span data-vote-count="likes">${review.likes}</span></button><button type="button" data-review-vote="-1" aria-pressed="${review.myVote === -1}">👎 Dislike <span data-vote-count="dislikes">${review.dislikes}</span></button></div><small class="review-verified">Verified purchase</small>${storeReply}</article>`;
 }
 
-function renderReviewForm(existing = {}) {
+function bindReviewVotes(root) {
+  root.querySelectorAll('[data-review-vote]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const card = button.closest('[data-review-id]');
+      if (!card) return;
+      const selected = Number(button.dataset.reviewVote);
+      const currentlySelected = button.getAttribute('aria-pressed') === 'true';
+      const vote = currentlySelected ? 0 : selected;
+      card.querySelectorAll('[data-review-vote]').forEach((item) => { item.disabled = true; });
+      try {
+        const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/reviews/${encodeURIComponent(card.dataset.reviewId)}/vote`, {
+          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ vote }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Could not save your vote.');
+        card.querySelector('[data-vote-count="likes"]').textContent = result.likes;
+        card.querySelector('[data-vote-count="dislikes"]').textContent = result.dislikes;
+        card.querySelectorAll('[data-review-vote]').forEach((item) => {
+          item.setAttribute('aria-pressed', String(Number(item.dataset.reviewVote) === result.myVote));
+        });
+      } catch (error) {
+        showToast(error.message, { icon: 'alertTriangle' });
+      } finally {
+        card.querySelectorAll('[data-review-vote]').forEach((item) => { item.disabled = false; });
+      }
+    });
+  });
+}
+
+function renderReviewForm(existing = {}, { anonymous = false } = {}) {
   const root = document.getElementById('reviewFormRoot');
   let rating = Number(existing.rating) || 5;
   let photos = Array.isArray(existing.photos) ? [...existing.photos] : [];
-  root.innerHTML = `<form id="customerReviewForm" class="customer-review-form"><h3>${existing.id ? 'Edit your review' : 'Write a review'}</h3><p class="review-note">Your name, rating, comment, and selected photos will be visible to other shoppers.</p><label>Rating</label><div class="review-star-picker" role="radiogroup" aria-label="Choose a rating">${[1,2,3,4,5].map((n) => `<button type="button" data-rating="${n}" role="radio" aria-checked="${n === rating}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`).join('')}</div><label for="reviewComment">Your comment</label><textarea id="reviewComment" maxlength="3000" rows="4" required placeholder="Share what you think about this product…">${escapeHtml(existing.comment || '')}</textarea><label for="reviewPhotos">Photos (optional, up to 4)</label><input type="file" id="reviewPhotos" accept="image/jpeg,image/png,image/webp" multiple /><div id="reviewPhotoPreviews" class="review-photo-previews"></div><p class="review-form-message" role="status"></p><button type="submit" class="btn btn-primary">${existing.id ? 'Update review' : 'Post review'}</button></form>`;
+  root.innerHTML = `<form id="customerReviewForm" class="customer-review-form"><h3>${existing.id ? 'Edit your review' : anonymous ? 'Write an anonymous review' : 'Write a review'}</h3><p class="review-note">${anonymous ? 'Your name will not be shown. Your review and selected photos will appear as Anonymous and stay linked to this guest order.' : 'Your name, rating, comment, and selected photos will be visible to other shoppers.'}</p><label>Rating</label><div class="review-star-picker" role="radiogroup" aria-label="Choose a rating">${[1,2,3,4,5].map((n) => `<button type="button" data-rating="${n}" role="radio" aria-checked="${n === rating}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`).join('')}</div><label for="reviewComment">Your comment (optional)</label><textarea id="reviewComment" maxlength="3000" rows="4" placeholder="Share what you think about this product…">${escapeHtml(existing.comment || '')}</textarea><label for="reviewPhotos">Photos (optional, up to 4)</label><input type="file" id="reviewPhotos" accept="image/jpeg,image/png,image/webp" multiple /><div id="reviewPhotoPreviews" class="review-photo-previews"></div><p class="review-form-message" role="status"></p><button type="submit" class="btn btn-primary">${existing.id ? 'Update review' : 'Post review'}</button></form>`;
   const form = root.querySelector('#customerReviewForm');
   const message = form.querySelector('.review-form-message');
   const preview = form.querySelector('#reviewPhotoPreviews');
@@ -2083,7 +2137,9 @@ function renderReviewForm(existing = {}) {
     for (const file of files) {
       const payload = new FormData(); payload.append('image', file);
       try {
-        const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/reviews/photos`, { method: 'POST', credentials: 'include', body: payload });
+        const headers = anonymous ? { 'X-Review-Order': guestReviewOrderId, 'X-Review-Token': guestReviewToken } : undefined;
+        const photoEndpoint = anonymous ? 'reviews/guest/photos' : 'reviews/photos';
+        const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/${photoEndpoint}`, { method: 'POST', credentials: 'include', headers, body: payload });
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.error || 'Photo upload failed.');
         photos.push(result.url); drawPhotos();
@@ -2094,7 +2150,10 @@ function renderReviewForm(existing = {}) {
     event.preventDefault();
     const button = form.querySelector('[type="submit"]'); button.disabled = true; message.textContent = 'Saving your review…';
     try {
-      const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/reviews`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rating, comment: form.querySelector('#reviewComment').value, photos }) });
+      const endpoint = anonymous ? 'reviews/guest' : 'reviews';
+      const body = { rating, comment: form.querySelector('#reviewComment').value, photos };
+      if (anonymous) Object.assign(body, { orderId: guestReviewOrderId, token: guestReviewToken });
+      const response = await fetch(`${API_ORIGIN}/api/products/${encodeURIComponent(slug)}/${endpoint}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Could not save your review.');
       await loadProductReviews();

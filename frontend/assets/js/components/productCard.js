@@ -16,6 +16,8 @@ export function productCardHTML(product, index = 0) {
   const alt = images[1] || image;
   const slug = encodeURIComponent(String(product.slug || ""));
   const name = escapeHtml(product.name || "Nuvanti item");
+  const reviewCount = Math.max(0, Number(product.reviewCount) || 0);
+  const reviewAverage = Math.min(5, Math.max(0, Number(product.reviewAverage) || 0));
   const wished = isWishlisted(product.id);
   const isSet = Boolean(product.bundle?.crewneck && product.bundle?.sweatpants);
   let sharedColors = [];
@@ -52,6 +54,9 @@ export function productCardHTML(product, index = 0) {
       </button>
       <a href="product.html?slug=${slug}">
         <p class="product-card__name">${name}</p>
+        <div class="product-card__rating" aria-label="${reviewCount ? `${reviewAverage.toFixed(1)} out of 5 stars, ${reviewCount} ${reviewCount === 1 ? "review" : "reviews"}` : "No reviews yet"}">
+          ${reviewCount ? `<span class="product-card__rating-stars" aria-hidden="true">★</span><span>${reviewAverage.toFixed(1)}</span><span class="product-card__rating-count">(${reviewCount} ${reviewCount === 1 ? "review" : "reviews"})</span>` : '<span class="product-card__rating-count">No reviews yet</span>'}
+        </div>
         <div class="product-card__meta">
           <span class="product-card__price">${formatPrice(product.price)}</span>
           ${product.compareAtPrice ? `<span class="product-card__compare">${formatPrice(product.compareAtPrice)}</span>` : ""}

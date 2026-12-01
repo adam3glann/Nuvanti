@@ -281,6 +281,13 @@
 .customer-review__head time, .review-verified, .review-note { color:var(--color-muted); font-size:var(--fs-small); }
 .customer-review p { white-space:normal; }
 .review-verified { display:inline-block; margin-top:.4rem; }
+.review-votes { display:flex; gap:.5rem; margin:.75rem 0 .35rem; }
+.review-votes button { border:1px solid var(--color-border); border-radius:999px; background:transparent; color:inherit; padding:.35rem .7rem; cursor:pointer; }
+.review-votes button[aria-pressed="true"] { border-color:var(--color-accent); background:var(--color-accent-tint); }
+.review-votes button:disabled { opacity:.6; cursor:wait; }
+.store-review-reply { margin-top:1rem; padding:.9rem 1rem; border-inline-start:3px solid var(--color-accent); background:var(--color-surface); }
+.store-review-reply p { margin:.4rem 0; }
+.store-review-reply time { color:var(--color-muted); font-size:var(--fs-small); }
 .review-photos, .review-photo-previews { display:flex; gap:.6rem; flex-wrap:wrap; margin:.75rem 0; }
 .review-photos img, .review-photo-previews img { width:90px; height:90px; border-radius:6px; object-fit:cover; }
 .customer-review-form { border:1px solid var(--color-border); border-radius:var(--radius-md); padding:1.25rem; margin:1.5rem 0; }

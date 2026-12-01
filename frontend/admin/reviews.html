@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png?v=4" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Product Reviews — Nuvanti Admin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="assets/css/tokens.css" />
+    <link rel="stylesheet" href="assets/css/base.css?v=hide-scrollbar-v1" />
+    <link rel="stylesheet" href="assets/css/components.css?v=admin-review-tools-1" />
+  </head>
+  <body>
+    <div class="admin-shell" id="adminShell">
+      <div id="admin-sidebar-mount"></div>
+      <div class="admin-main">
+        <div id="admin-header-mount"></div>
+        <main class="admin-content">
+          <div class="page-title-row">
+            <div><h1>Product Reviews</h1><p>Reply as Nuvanti Store, hide, or remove customer reviews.</p></div>
+            <select id="reviewFilter" aria-label="Filter reviews">
+              <option value="all">All reviews</option>
+              <option value="visible">Visible</option>
+              <option value="hidden">Hidden</option>
+            </select>
+          </div>
+          <div id="reviewSummary" class="hint" role="status"></div>
+          <div id="reviewsRoot" class="reviews-admin-list"><div class="card admin-empty">Loading reviews…</div></div>
+          <div id="reviewsPagination"></div>
+        </main>
+      </div>
+    </div>
+    <script type="module" src="assets/js/pages/reviews.js?v=admin-review-tools-1"></script>
+  </body>
+</html>

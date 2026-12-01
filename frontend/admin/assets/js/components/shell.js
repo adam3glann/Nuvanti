@@ -1,5 +1,5 @@
 import { requireAdminAuth } from '../services/adminAuthService.js';
-import { renderSidebar } from './sidebar.js';
+import { renderSidebar } from './sidebar.js?v=admin-review-nav-1';
 import { renderAdminHeader } from './header.js';
 
 // Apply saved theme before paint to avoid a flash.

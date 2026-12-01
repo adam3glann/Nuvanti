@@ -1,6 +1,6 @@
 import { initShell } from "../main.js?v=permanent-dark-3";
 import { icon } from "../components/icons.js";
-import { formatPrice } from "../components/productCard.js?v=set-effects-v4";
+import { formatPrice } from "../components/productCard.js?v=review-stars-1";
 import {
   fetchOrderPaymentStatus,
   getLastOrder,

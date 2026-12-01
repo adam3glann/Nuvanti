@@ -12,6 +12,7 @@ const BACKUP_ARRAYS = [
   "orders",
   "orderItems",
   "productReviews",
+  "productReviewVotes",
   "addresses",
   "contactMessages",
   "newsletterSubscribers",
@@ -30,6 +31,7 @@ const RESTORE_LIMITS = {
   orders: 50000,
   orderItems: 250000,
   productReviews: 250000,
+  productReviewVotes: 1000000,
   addresses: 50000,
   contactMessages: 50000,
   newsletterSubscribers: 100000,
@@ -51,6 +53,7 @@ export function validateStoreBackup(backup) {
   }
   // Backups created before product reviews were introduced remain restorable.
   if (!Object.hasOwn(backup, "productReviews")) backup.productReviews = [];
+  if (!Object.hasOwn(backup, "productReviewVotes")) backup.productReviewVotes = [];
   for (const key of BACKUP_ARRAYS) {
     if (!Array.isArray(backup[key]))
       throw new Error(`The backup is missing its ${key} data.`);
@@ -145,7 +148,7 @@ export async function restoreStoreBackup(client, backup) {
   // The file is a complete snapshot of exported store data. Existing staff
   // accounts and their authentication/MFA state are deliberately preserved.
   await client.query(`LOCK TABLE users, products, categories, collections, homepage_slides,
-    store_settings, discounts, orders, order_items, product_reviews, addresses, contact_messages,
+    store_settings, discounts, orders, order_items, product_reviews, product_review_votes, addresses, contact_messages,
     newsletter_subscribers, inventory_adjustments, storefront_metrics
     IN SHARE ROW EXCLUSIVE MODE`);
   await client.query(`
@@ -514,7 +517,7 @@ export async function restoreStoreBackup(client, backup) {
   await insertRows(
     client,
     "product_reviews",
-    ["id", "product_id", "user_id", "rating", "comment", "photos", "created_at", "updated_at"],
+    ["id", "product_id", "user_id", "guest_order_id", "rating", "comment", "photos", "admin_reply", "admin_reply_at", "is_hidden", "created_at", "updated_at"],
     backup.productReviews,
     (row) => [
       row.id,
@@ -522,12 +525,24 @@ export async function restoreStoreBackup(client, backup) {
       restoredCustomerIds.get(String(row.userId)) ||
         existingStaffIdsByEmail.get(String(row.reviewerEmail || "").toLowerCase()) ||
         null,
+      row.guestOrderId || null,
       row.rating,
       row.comment,
       json(row.photos, []),
+      row.adminReply || null,
+      row.adminReplyAt || null,
+      row.isHidden === true,
       row.createdAt,
       row.updatedAt || row.createdAt,
     ],
+  );
+
+  await insertRows(
+    client,
+    "product_review_votes",
+    ["review_id", "voter_hash", "vote", "created_at"],
+    backup.productReviewVotes,
+    (row) => [row.reviewId, row.voterHash, row.vote, row.createdAt],
   );
 
   await insertRows(
@@ -660,6 +675,7 @@ export async function restoreStoreBackup(client, backup) {
     "orders",
     "order_items",
     "product_reviews",
+    "product_review_votes",
     "addresses",
     "contact_messages",
     "newsletter_subscribers",
@@ -675,6 +691,7 @@ export async function restoreStoreBackup(client, backup) {
     orders: backup.orders.length,
     orderItems: backup.orderItems.length,
     productReviews: backup.productReviews.length,
+    productReviewVotes: backup.productReviewVotes.length,
     messages: backup.contactMessages.length,
     subscribers: backup.newsletterSubscribers.length,
   };

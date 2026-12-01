@@ -820,7 +820,7 @@ router.get("/track/:id", trackLimiter, async (req, res) => {
   if (!Number.isInteger(id) || !token)
     return res.status(400).json({ error: "Invalid tracking link." });
   const { rows } = await query(
-    `SELECT o.id, o.status, o.payment_status AS "paymentStatus", o.payment_method AS "paymentMethod", o.customer_confirmed_at AS "customerConfirmedAt", o.delivery, o.total_cents AS "totalCents", o.created_at AS "createdAt", o.shipping_address AS "shippingAddress", o.tracking_token AS "trackingToken",
+    `SELECT o.id, o.user_id AS "userId", o.status, o.payment_status AS "paymentStatus", o.payment_method AS "paymentMethod", o.customer_confirmed_at AS "customerConfirmedAt", o.delivery, o.total_cents AS "totalCents", o.created_at AS "createdAt", o.shipping_address AS "shippingAddress", o.tracking_token AS "trackingToken",
     CASE WHEN o.payment_method = 'instapay' THEN coalesce(o.instapay_recipient_snapshot, (SELECT CASE WHEN s.instapay_enabled AND s.updated_at <= o.created_at THEN s.instapay_recipient END FROM store_settings s WHERE s.id = 1)) END AS "instapayRecipient",
     CASE WHEN o.payment_method = 'instapay' THEN coalesce(o.instapay_whatsapp_phone_snapshot, (SELECT NULLIF(s.instapay_whatsapp_phone, '') FROM store_settings s WHERE s.id = 1)) END AS "instapayWhatsappPhone",
     (SELECT NULLIF(s.instapay_whatsapp_phone, '') FROM store_settings s WHERE s.id = 1) AS "supportWhatsappPhone"
@@ -839,13 +839,14 @@ router.get("/track/:id", trackLimiter, async (req, res) => {
       .status(404)
       .json({ error: "Order not found. Check the link and try again." });
   const { rows: items } = await query(
-    'SELECT product_name AS "name", quantity, color, size, image_url AS "image" FROM order_items WHERE order_id = $1',
+    'SELECT i.product_id::text AS "productId", p.slug AS "productSlug", p.is_active AS "productActive", i.product_name AS "name", i.quantity, i.color, i.size, i.image_url AS "image" FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = $1',
     [id],
   );
   res
     .set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" })
     .json({
       id: order.id,
+      isGuest: order.userId == null,
       status: order.status,
       paymentStatus: order.paymentStatus,
       paymentMethod: order.paymentMethod,

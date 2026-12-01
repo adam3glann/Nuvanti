@@ -623,6 +623,7 @@ router.get(
         orders,
         orderItems,
         productReviews,
+        productReviewVotes,
         addresses,
         contactMessages,
         newsletterSubscribers,
@@ -657,7 +658,10 @@ router.get(
           `SELECT id::text, order_id::text AS "orderId", product_id::text AS "productId", product_name AS "productName", unit_price_cents AS "unitPriceCents", unit_cost_cents AS "unitCostCents", quantity, color, size, image_url AS "imageUrl" FROM order_items ORDER BY id`,
         ),
         read(
-          `SELECT r.id::text, r.product_id::text AS "productId", r.user_id::text AS "userId", u.email AS "reviewerEmail", r.rating, r.comment, r.photos, r.created_at AS "createdAt", r.updated_at AS "updatedAt" FROM product_reviews r JOIN users u ON u.id = r.user_id ORDER BY r.id`,
+          `SELECT r.id::text, r.product_id::text AS "productId", r.user_id::text AS "userId", r.guest_order_id::text AS "guestOrderId", u.email AS "reviewerEmail", r.rating, r.comment, r.photos, r.admin_reply AS "adminReply", r.admin_reply_at AS "adminReplyAt", r.is_hidden AS "isHidden", r.created_at AS "createdAt", r.updated_at AS "updatedAt" FROM product_reviews r LEFT JOIN users u ON u.id = r.user_id ORDER BY r.id`,
+        ),
+        read(
+          `SELECT review_id::text AS "reviewId", voter_hash AS "voterHash", vote, created_at AS "createdAt" FROM product_review_votes ORDER BY review_id`,
         ),
         read(
           `SELECT id::text, user_id::text AS "userId", label, name, phone, address1, city, country, postal_code AS "postalCode", is_default AS "isDefault", created_at AS "createdAt" FROM addresses ORDER BY id`,
@@ -682,7 +686,7 @@ router.get(
         format: "nuvanti-store-backup",
         version: 1,
         generatedAt: new Date().toISOString(),
-        note: "Sensitive authentication secrets, sessions, payment gateway references, IP addresses, and anonymous visitor IDs are excluded.",
+        note: "Authentication secrets, sessions, payment gateway references, IP addresses, and anonymous storefront visitor IDs are excluded. Hashed review-voter identifiers are included to preserve review votes.",
         customers,
         administrators,
         products,
@@ -694,6 +698,7 @@ router.get(
         orders,
         orderItems,
         productReviews,
+        productReviewVotes,
         addresses,
         contactMessages,
         newsletterSubscribers,
@@ -1361,6 +1366,84 @@ router.get(
     });
   }),
 );
+router.get(
+  "/reviews",
+  requirePermission("content.manage"),
+  asyncRoute(async (req, res) => {
+    const input = z.object({
+      visibility: z.enum(["all", "visible", "hidden"]).default("all"),
+      limit: z.coerce.number().int().min(1).max(100).default(50),
+      offset: z.coerce.number().int().min(0).default(0),
+    }).parse(req.query);
+    const visibility = input.visibility === "all" ? null : input.visibility === "hidden";
+    const [{ rows }, { rows: counts }] = await Promise.all([query(
+      `SELECT r.id::text, r.product_id::text AS "productId", p.slug AS "productSlug",
+        p.name AS "productName", r.rating, r.comment, r.photos,
+        CASE WHEN r.guest_order_id IS NOT NULL THEN 'Anonymous' ELSE u.name END AS "reviewerName",
+        r.admin_reply AS "adminReply", r.admin_reply_at AS "adminReplyAt",
+        r.is_hidden AS "isHidden", r.created_at AS "createdAt",
+        (SELECT count(*)::int FROM product_review_votes v WHERE v.review_id = r.id AND v.vote = 1) AS likes,
+        (SELECT count(*)::int FROM product_review_votes v WHERE v.review_id = r.id AND v.vote = -1) AS dislikes
+       FROM product_reviews r JOIN products p ON p.id = r.product_id
+       LEFT JOIN users u ON u.id = r.user_id
+       WHERE ($1::boolean IS NULL OR r.is_hidden = $1)
+       ORDER BY r.created_at DESC, r.id DESC LIMIT $2 OFFSET $3`,
+      [visibility, input.limit, input.offset],
+    ), query(
+      "SELECT count(*)::int AS count FROM product_reviews WHERE ($1::boolean IS NULL OR is_hidden = $1)",
+      [visibility],
+    )]);
+    res.set("Cache-Control", "no-store").json({ items: rows, total: counts[0].count, limit: input.limit, offset: input.offset });
+  }),
+);
+router.post(
+  "/reviews/:id/reply",
+  requirePermission("content.manage"),
+  asyncRoute(async (req, res) => {
+    const id = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).parse(req.params.id);
+    const input = z.object({ reply: z.string().max(3000) }).parse(req.body);
+    const reply = input.reply.trim();
+    const { rows } = await query(
+      `UPDATE product_reviews SET admin_reply = $1, admin_reply_at = CASE WHEN $1 IS NULL THEN NULL ELSE NOW() END, updated_at = NOW()
+       WHERE id = $2 RETURNING id::text, admin_reply AS "adminReply", admin_reply_at AS "adminReplyAt"`,
+      [reply || null, id],
+    );
+    if (!rows[0]) return res.status(404).json({ error: "Review not found." });
+    await logAudit({ req, action: "product_review.reply.updated", targetType: "product_review", targetId: id, metadata: { replyLength: reply.length, cleared: !reply } });
+    res.json(rows[0]);
+  }),
+);
+router.patch(
+  "/reviews/:id",
+  requirePermission("content.manage"),
+  asyncRoute(async (req, res) => {
+    const id = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).parse(req.params.id);
+    const { isHidden } = z.object({ isHidden: z.boolean() }).strict().parse(req.body);
+    const { rows } = await query(
+      `UPDATE product_reviews SET is_hidden = $1, updated_at = NOW() WHERE id = $2
+       RETURNING id::text, is_hidden AS "isHidden"`,
+      [isHidden, id],
+    );
+    if (!rows[0]) return res.status(404).json({ error: "Review not found." });
+    await logAudit({ req, action: isHidden ? "product_review.hidden" : "product_review.restored", targetType: "product_review", targetId: id });
+    res.json(rows[0]);
+  }),
+);
+router.delete(
+  "/reviews/:id",
+  requirePermission("content.manage"),
+  asyncRoute(async (req, res) => {
+    const id = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).parse(req.params.id);
+    const { rows } = await query(
+      "DELETE FROM product_reviews WHERE id = $1 RETURNING id::text, product_id::text AS \"productId\"",
+      [id],
+    );
+    if (!rows[0]) return res.status(404).json({ error: "Review not found." });
+    await logAudit({ req, action: "product_review.deleted", targetType: "product_review", targetId: id, metadata: { productId: rows[0].productId } });
+    res.status(204).end();
+  }),
+);
+
 router.get(
   "/products",
   requirePermission("products.view"),

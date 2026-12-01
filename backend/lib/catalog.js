@@ -72,6 +72,8 @@ export function toPublicProduct(row) {
     setCardAccent: meta.setCardAccent || "#b87333",
     setCardIntensity: Number(meta.setCardIntensity) || 1,
     status: row.is_active ? "active" : "draft",
+    reviewCount: Number(row.reviewCount) || 0,
+    reviewAverage: Number(row.reviewAverage) || 0,
   };
 }
 

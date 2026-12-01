@@ -1,5 +1,5 @@
 import { initShell } from "../main.js?v=permanent-dark-3";
-import { formatPrice, escapeHtml } from "../components/productCard.js?v=set-effects-v4";
+import { formatPrice, escapeHtml } from "../components/productCard.js?v=review-stars-1";
 import { createWhatsAppUrl } from "../services/whatsapp.js";
 
 initShell({ currentPage: "" });
@@ -67,13 +67,13 @@ async function loadOrder(id, token) {
     );
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || "Order not found.");
-    renderOrder(body);
+    renderOrder(body, token);
   } catch (error) {
     renderLookupForm(error.message);
   }
 }
 
-function renderOrder(order) {
+function renderOrder(order, token) {
   const cancelled = order.status === "cancelled";
   const instaPending =
     order.paymentMethod === "instapay" &&
@@ -90,6 +90,9 @@ function renderOrder(order) {
   const stepIndex = STATUS_STEPS.indexOf(
     order.status === "paid" ? "processing" : order.status,
   );
+  const guestReviewProducts = order.isGuest && order.status === "fulfilled" && order.paymentStatus !== "refunded"
+    ? [...new Map(order.items.filter((item) => item.productSlug && item.productActive).map((item) => [item.productId, item])).values()]
+    : [];
 
   root.innerHTML = `
     <div class="order-detail-card">
@@ -148,6 +151,8 @@ function renderOrder(order) {
       <hr class="hr" style="margin-block:1rem" />
       <div class="order-detail-row" style="font-weight:700;font-size:1.05rem"><span>Total</span><span>${formatPrice(order.total)}</span></div>
     </div>
+
+    ${guestReviewProducts.length ? `<section class="order-detail-card" aria-labelledby="guestReviewHeading"><h2 id="guestReviewHeading">Share your experience anonymously</h2><p class="text-muted">Your review will appear as Anonymous and remain linked to this purchase.</p>${guestReviewProducts.map((item) => `<a class="btn btn-outline" style="margin:.25rem" href="product.html?slug=${encodeURIComponent(item.productSlug)}&amp;reviewOrder=${encodeURIComponent(order.id)}&amp;reviewToken=${encodeURIComponent(token)}">Review ${escapeHtml(item.name)}</a>`).join("")}</section>` : ""}
 
     <div style="text-align:center;margin-top:1.5rem">
       <a href="contact.html" class="btn-text">Questions about this order? Contact us</a>
