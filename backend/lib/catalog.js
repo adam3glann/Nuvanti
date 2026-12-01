@@ -58,6 +58,7 @@ export function toPublicProduct(row) {
       columns: [],
       rows: [],
     },
+    infoSections: Array.isArray(meta.infoSections) ? meta.infoSections : [],
     badges: meta.badges || [],
     featured: Boolean(meta.featured),
     bestseller: Boolean(meta.bestseller),
@@ -155,6 +156,12 @@ export function productPayload(input) {
         columns: [],
         rows: [],
       },
+      infoSections: Array.isArray(input.infoSections)
+        ? input.infoSections
+            .filter((item) => item && typeof item.title === "string" && typeof item.body === "string")
+            .slice(0, 20)
+            .map((item) => ({ title: item.title.slice(0, 120), body: item.body.slice(0, 5000) }))
+        : [],
       colorSwatches: input.colorSwatches || {},
       colorImages: Object.fromEntries(
         (input.colors || [])

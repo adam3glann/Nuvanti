@@ -43,6 +43,7 @@ function blankProduct() {
     inventory: {}, badges: [], status: 'draft', featured: false, bestseller: false, newArrival: false,
     inventoryByVariant: {}, sizeGuide: '', sizeGuideImage: '', sizeGuideMeasurements: [],
     seoTitle: '', seoDescription: '',
+    infoSections: [],
   };
 }
 
@@ -137,6 +138,15 @@ function renderForm(product, cats, cols, products) {
           </div>
         </div>
 
+        <div class="card" style="margin-bottom:1.25rem">
+          <div class="card-head"><h2>Product page sections</h2></div>
+          <div class="card-pad">
+            <p class="hint">Add any headings and text you want. These appear as expandable sections on this product page. Leave all entries empty to use the store defaults.</p>
+            <div id="infoSections"></div>
+            <button type="button" class="btn btn-outline btn-sm" id="addInfoSection">Add section</button>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-head"><h2>SEO</h2></div>
           <div class="card-pad">
@@ -191,6 +201,8 @@ function renderForm(product, cats, cols, products) {
   renderImages(product.images || []);
   renderVariants(product, isNew);
   renderGuideRows(product.sizes || [], product.sizeGuideMeasurements || {});
+  renderInfoSections(product.infoSections || []);
+  document.getElementById('addInfoSection').addEventListener('click', () => addInfoSection());
   document.getElementById('uploadSizeGuideImage').addEventListener('click', () => {
     const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/jpeg,image/png,image/webp,image/gif';
     input.addEventListener('change', async () => {
@@ -283,6 +295,7 @@ function renderForm(product, cats, cols, products) {
       sizeGuide: val('fSizeGuide').trim(),
       sizeGuideImage: val('fSizeGuideImage').trim(),
       sizeGuideMeasurements: readSizeGuideMeasurements(),
+      infoSections: readInfoSections(),
       bundle: document.getElementById('fIsSet').checked
         ? {
             crewneckProductId: Number(val('fCrewneckComponent')),
@@ -504,6 +517,24 @@ function defaultColorHex(color) {
 function validHex(value) { return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : null; }
 
 function val(id) { return document.getElementById(id).value; }
+function renderInfoSections(sections) {
+  const root = document.getElementById('infoSections');
+  root.innerHTML = '';
+  (Array.isArray(sections) ? sections : []).forEach((section) => addInfoSection(section));
+}
+function addInfoSection(section = {}) {
+  const item = document.createElement('div');
+  item.className = 'info-section-editor';
+  item.style.cssText = 'border:1px solid var(--a-border,#e4e7ec);border-radius:8px;padding:.8rem;margin-bottom:.75rem';
+  item.innerHTML = `<div class="field"><label>Heading</label><input data-info-title maxlength="120" value="${esc(section.title || '')}" placeholder="For example: Care Instructions" /></div><div class="field"><label>Text</label><textarea data-info-body rows="4" maxlength="5000" placeholder="Write anything you want customers to know…">${esc(section.body || '')}</textarea></div><button type="button" class="btn btn-outline btn-sm" data-remove-info>Remove section</button>`;
+  item.querySelector('[data-remove-info]').addEventListener('click', () => item.remove());
+  document.getElementById('infoSections').appendChild(item);
+}
+function readInfoSections() {
+  return [...document.querySelectorAll('.info-section-editor')]
+    .map((item) => ({ title: item.querySelector('[data-info-title]').value.trim(), body: item.querySelector('[data-info-body]').value.trim() }))
+    .filter((item) => item.title || item.body);
+}
 function imageSrc(url) { return /^https?:\/\//i.test(url) ? url : `/store-assets/${String(url).replace(/^assets\//, '')}`; }
 function splitList(value) { return [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))]; }
 function makeSlug(value) { return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 160); }

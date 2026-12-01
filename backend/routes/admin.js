@@ -151,6 +151,10 @@ const productFields = z.object({
         .optional(),
     })
     .optional(),
+  infoSections: z.array(z.object({
+    title: z.string().max(120),
+    body: z.string().max(5000),
+  })).max(20).optional(),
   status: z.enum(["active", "draft"]).optional(),
   isActive: z.boolean().optional(),
   badges: z.array(z.string().max(30)).optional(),

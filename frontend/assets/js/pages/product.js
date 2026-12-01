@@ -1907,7 +1907,7 @@ function renderAccordion() {
 
   if (!accordion) return;
 
-  const items = [
+  const defaults = [
     {
       title: "Shipping",
 
@@ -1926,6 +1926,9 @@ function renderAccordion() {
       body: `${escapeHtml(product.material || "Cotton blend")}. Designed in-house. Model is 183cm and wears size M.`,
     },
   ];
+  const items = Array.isArray(product.infoSections) && product.infoSections.length
+    ? product.infoSections.filter((item) => item?.title && item?.body)
+    : defaults;
 
   accordion.innerHTML = items
     .map(
@@ -1941,7 +1944,7 @@ function renderAccordion() {
           id="acc-trigger-${index}"
         >
 
-          ${item.title}
+          ${escapeHtml(item.title)}
 
           <span class="plus">
             ${icon("plus")}
@@ -1958,7 +1961,7 @@ function renderAccordion() {
         >
 
           <div class="accordion-panel__inner">
-            ${item.body}
+            ${escapeHtml(item.body).replace(/\n/g, "<br>")}
           </div>
 
         </div>
